@@ -46,12 +46,12 @@ class FarmRioScraper(BaseScraper, SiteScraper):
 
         # Product detail page selectors - more comprehensive for Farm Rio
         "product_title": "h1.product__title, h1[data-testid='product-title'], .product-single__title, h1.product-title, h1, [data-product-title]",
-        "product_price_current": ".price--sale, .price__sale, .product-price--sale, [data-testid='product-price'] .price, .price .money",
-        "product_price_original": ".price__compare, .compare-price, .was-price, .price--compare",
-        "size_options": ".size-input, .variant-input, input[name*='size'], input[name*='tamanho'], .swatch input",
-        "size_labels": ".size-label, .variant-label, .swatch-element, .size-swatch",
-        "fabric_section": ".product__description, .product-description, [data-tab='materials'], .product-details",
-        "care_section": ".product__description, .product-description, [data-tab='care'], .care-instructions",
+        "product_price_current": "[data-test-id='sale-price'], .price-item--sale, .price--sale, .price__sale, .product-price--sale",
+        "product_price_original": "[data-test-id='sale-compare_at_price'], .price-item--regular, .price__compare, .compare-price, .was-price, .price--compare",
+        "size_options": ".product-form__input--size input[data-test-id^='variant-input-']",
+        "size_labels": ".product-form__input--size [data-test-id^='variant-label-']",
+        "fabric_section": ".composition-content",
+        "care_section": ".care-content",
         "sku": ".product__sku, .product-sku, [data-sku], .variant-sku, [data-testid='product-sku']",
     }
     
@@ -306,7 +306,14 @@ class FarmRioScraper(BaseScraper, SiteScraper):
     def _extract_current_price(self) -> Optional[float]:
         """Extract current/sale price from the page."""
         try:
-            # Try sale price selectors first
+            # Strategy 1: Try data attribute directly (cleanest)
+            price_elem = self._page.locator("[data-test-id='sale-price']").first
+            if price_elem.count() > 0:
+                price = price_elem.get_attribute("data-test-sale-price")
+                if price:
+                    return float(price)
+            
+            # Strategy 2: Try sale price selectors
             for selector in self.SELECTORS["product_price_current"].split(", "):
                 try:
                     price_elem = self._page.locator(selector).first
@@ -314,12 +321,12 @@ class FarmRioScraper(BaseScraper, SiteScraper):
                         price_text = price_elem.text_content()
                         if price_text:
                             price = self._parse_price(price_text.strip())
-                            if price and price < 10000:  # Sanity check - reject unrealistic prices
+                            if price and price < 10000:
                                 return price
                 except:
                     continue
             
-            # Fallback to regular price selectors
+            # Strategy 3: Fallback to regular price selectors
             for selector in self.SELECTORS["product_price"].split(", "):
                 try:
                     price_elem = self._page.locator(selector).first
@@ -327,7 +334,7 @@ class FarmRioScraper(BaseScraper, SiteScraper):
                         price_text = price_elem.text_content()
                         if price_text:
                             price = self._parse_price(price_text.strip())
-                            if price and price < 10000:  # Sanity check
+                            if price and price < 10000:
                                 return price
                 except:
                     continue
@@ -338,12 +345,27 @@ class FarmRioScraper(BaseScraper, SiteScraper):
     def _extract_original_price(self) -> Optional[float]:
         """Extract original/compare-at price if product is on sale."""
         try:
-            price_elem = self._page.locator(self.SELECTORS["product_price_original"]).first
-            if price_elem.is_visible():
-                price_text = price_elem.text_content().strip()
-                return self._parse_price(price_text)
-        except:
-            pass
+            # Strategy 1: Try data attribute directly
+            price_elem = self._page.locator("[data-test-id='sale-compare_at_price']").first
+            if price_elem.count() > 0:
+                price = price_elem.get_attribute("data-test-sale-compare_at_price")
+                if price:
+                    return float(price)
+            
+            # Strategy 2: Try regular selectors
+            for selector in self.SELECTORS["product_price_original"].split(", "):
+                try:
+                    price_elem = self._page.locator(selector).first
+                    if price_elem.count() > 0:
+                        price_text = price_elem.text_content()
+                        if price_text:
+                            price = self._parse_price(price_text.strip())
+                            if price and price < 10000:
+                                return price
+                except:
+                    continue
+        except Exception as e:
+            logger.debug(f"Error extracting original price: {e}")
         return None
     
     def _extract_sizes(self) -> List[str]:
@@ -369,65 +391,30 @@ class FarmRioScraper(BaseScraper, SiteScraper):
         return sizes
     
     def _extract_fabric_composition(self) -> Optional[str]:
-        """Extract fabric/material composition from product description."""
+        """Extract fabric/material composition from product page."""
         try:
-            # Get the full description text
-            desc_elem = self._page.locator(self.SELECTORS["fabric_section"]).first
-            if desc_elem.is_visible():
-                description = desc_elem.text_content()
-                
-                # Look for common fabric keywords
-                fabric_patterns = [
-                    r'([\d\s]+)%\s*([\w\s]+?)(?:[,;]|\n|$)',  # "95% Cotton, 5% Spandex"
-                    r'(?:composition|material|fabric)[:\s]+([^\n]+)',  # "Composition: 100% Silk"
-                ]
-                
-                for pattern in fabric_patterns:
-                    matches = re.findall(pattern, description, re.IGNORECASE)
-                    if matches:
-                        # Return the first meaningful match
-                        if isinstance(matches[0], tuple):
-                            return ' '.join(matches[0]).strip()
-                        return matches[0].strip()
-                
-                # If no pattern matched but description exists, return first few lines
-                lines = [line.strip() for line in description.split('\n') if line.strip()]
-                if lines:
-                    return lines[0][:200]  # Return first line, truncated
-        except:
-            pass
+            fabric_elem = self._page.locator(self.SELECTORS["fabric_section"]).first
+            if fabric_elem.count() > 0:
+                text = fabric_elem.text_content()
+                if text:
+                    return text.strip()
+        except Exception as e:
+            logger.debug(f"Error extracting fabric composition: {e}")
         return None
     
     def _extract_care_instructions(self) -> List[str]:
-        """Extract care/washing instructions from product description."""
-        care_instructions = []
-        
+        """Extract care/washing instructions from product page."""
         try:
-            # Get description text
-            desc_elem = self._page.locator(self.SELECTORS["care_section"]).first
-            if desc_elem.is_visible():
-                description = desc_elem.text_content()
-                
-                # Look for care keywords
-                care_keywords = [
-                    'wash', 'dry', 'iron', 'bleach', 'clean', 'care',
-                    'lavar', 'secar', 'passar', 'limpar',  # Portuguese
-                ]
-                
-                lines = description.split('\n')
-                for line in lines:
-                    line = line.strip()
-                    if any(keyword in line.lower() for keyword in care_keywords):
-                        if line and len(line) > 10:  # Filter out very short fragments
-                            care_instructions.append(line)
-                
-                # Remove duplicates while preserving order
-                seen = set()
-                care_instructions = [x for x in care_instructions if not (x in seen or seen.add(x))]
-        except:
-            pass
-        
-        return care_instructions[:5]  # Limit to 5 instructions
+            care_elem = self._page.locator(self.SELECTORS["care_section"]).first
+            if care_elem.count() > 0:
+                text = care_elem.text_content()
+                if text:
+                    # Split by common delimiters and clean up
+                    instructions = [s.strip() for s in re.split(r'[;,]', text) if s.strip()]
+                    return instructions[:10]  # Limit to 10 instructions
+        except Exception as e:
+            logger.debug(f"Error extracting care instructions: {e}")
+        return []
     
     def _parse_price(self, price_text: str) -> Optional[float]:
         """Parse price text to float, handling various formats."""

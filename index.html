@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Farm Rio Products</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #f5f5f5;
+            padding: 20px;
+        }
+        
+        h1 {
+            text-align: center;
+            margin-bottom: 30px;
+            color: #333;
+        }
+        
+        .stats {
+            text-align: center;
+            margin-bottom: 30px;
+            color: #666;
+        }
+        
+        .products-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(350px, 1fr));
+            gap: 20px;
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+        
+        .product-card {
+            background: white;
+            border-radius: 8px;
+            padding: 20px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            transition: transform 0.2s;
+        }
+        
+        .product-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 8px rgba(0,0,0,0.15);
+        }
+        
+        .product-name {
+            font-size: 18px;
+            font-weight: 600;
+            color: #333;
+            margin-bottom: 10px;
+            line-height: 1.3;
+        }
+        
+        .product-sku {
+            font-size: 12px;
+            color: #999;
+            margin-bottom: 15px;
+        }
+        
+        .price-section {
+            margin-bottom: 15px;
+        }
+        
+        .current-price {
+            font-size: 24px;
+            font-weight: 700;
+            color: #e74c3c;
+        }
+        
+        .original-price {
+            font-size: 16px;
+            color: #999;
+            text-decoration: line-through;
+            margin-left: 10px;
+        }
+        
+        .discount {
+            font-size: 14px;
+            color: #27ae60;
+            margin-left: 10px;
+            font-weight: 600;
+        }
+        
+        .sizes-section {
+            margin-bottom: 15px;
+        }
+        
+        .sizes-label {
+            font-size: 12px;
+            color: #666;
+            margin-bottom: 5px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        
+        .sizes-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 5px;
+        }
+        
+        .size-badge {
+            background: #f0f0f0;
+            padding: 4px 10px;
+            border-radius: 4px;
+            font-size: 12px;
+            color: #555;
+        }
+        
+        .fabric-section {
+            margin-bottom: 15px;
+        }
+        
+        .fabric-label {
+            font-size: 12px;
+            color: #666;
+            margin-bottom: 5px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        
+        .fabric-content {
+            font-size: 14px;
+            color: #555;
+            line-height: 1.4;
+        }
+        
+        .care-section {
+            margin-bottom: 15px;
+        }
+        
+        .care-label {
+            font-size: 12px;
+            color: #666;
+            margin-bottom: 5px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        
+        .care-list {
+            font-size: 13px;
+            color: #666;
+            padding-left: 15px;
+        }
+        
+        .care-list li {
+            margin-bottom: 3px;
+        }
+        
+        .product-url {
+            display: inline-block;
+            margin-top: 10px;
+            color: #3498db;
+            text-decoration: none;
+            font-size: 13px;
+        }
+        
+        .product-url:hover {
+            text-decoration: underline;
+        }
+        
+        .scraped-at {
+            font-size: 11px;
+            color: #bbb;
+            margin-top: 10px;
+        }
+        
+        .empty-state {
+            text-align: center;
+            padding: 60px 20px;
+            color: #999;
+        }
+        
+        .loading {
+            text-align: center;
+            padding: 40px;
+            color: #666;
+        }
+        
+        .error {
+            text-align: center;
+            padding: 40px;
+            color: #e74c3c;
+        }
+        
+        .na {
+            color: #bbb;
+            font-style: italic;
+        }
+    </style>
+</head>
+<body>
+    <h1>Farm Rio Products</h1>
+    <div class="stats" id="stats">Loading...</div>
+    <div id="products-container" class="products-grid">
+        <div class="loading">Loading products...</div>
+    </div>
+
+    <script>
+        async function loadProducts() {
+            const container = document.getElementById('products-container');
+            const stats = document.getElementById('stats');
+            
+            try {
+                const response = await fetch('./storage/farmrio_products.jsonl');
+                if (!response.ok) {
+                    throw new Error('Failed to load products');
+                }
+                
+                const text = await response.text();
+                const lines = text.trim().split('\n');
+                const products = lines.map(line => JSON.parse(line)).reverse();
+                
+                stats.textContent = `Showing ${products.length} products`;
+                
+                if (products.length === 0) {
+                    container.innerHTML = '<div class="empty-state">No products found</div>';
+                    return;
+                }
+                
+                container.innerHTML = products.map(product => {
+                    const discount = product.original_price 
+                        ? Math.round((1 - product.current_price / product.original_price) * 100)
+                        : 0;
+                    
+                    return `
+                        <div class="product-card">
+                            <div class="product-name">${escapeHtml(product.name)}</div>
+                            <div class="product-sku">SKU: ${escapeHtml(product.sku)}</div>
+                            
+                            <div class="price-section">
+                                <span class="current-price">$${product.current_price.toFixed(2)}</span>
+                                ${product.original_price ? `
+                                    <span class="original-price">$${product.original_price.toFixed(2)}</span>
+                                    <span class="discount">-${discount}%</span>
+                                ` : ''}
+                            </div>
+                            
+                            <div class="sizes-section">
+                                <div class="sizes-label">Available Sizes</div>
+                                <div class="sizes-list">
+                                    ${product.available_sizes.length > 0 
+                                        ? product.available_sizes.map(s => `<span class="size-badge">${escapeHtml(s)}</span>`).join('')
+                                        : '<span class="na">No sizes available</span>'
+                                    }
+                                </div>
+                            </div>
+                            
+                            <div class="fabric-section">
+                                <div class="fabric-label">Fabric</div>
+                                <div class="fabric-content">
+                                    ${product.fabric_composition 
+                                        ? escapeHtml(product.fabric_composition)
+                                        : '<span class="na">Not specified</span>'
+                                    }
+                                </div>
+                            </div>
+                            
+                            <div class="care-section">
+                                <div class="care-label">Care Instructions</div>
+                                ${product.care_instructions.length > 0 
+                                    ? `<ul class="care-list">${product.care_instructions.map(c => `<li>${escapeHtml(c)}</li>`).join('')}</ul>`
+                                    : '<span class="na">Not specified</span>'
+                                }
+                            </div>
+                            
+                            <a href="${escapeHtml(product.url)}" target="_blank" class="product-url">
+                                View on Farm Rio →
+                            </a>
+                            
+                            <div class="scraped-at">
+                                Scraped: ${new Date(product.scraped_at).toLocaleString()}
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+                
+            } catch (err) {
+                container.innerHTML = `<div class="error">Error: ${escapeHtml(err.message)}</div>`;
+                stats.textContent = '';
+            }
+        }
+        
+        function escapeHtml(text) {
+            if (!text) return '';
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+        
+        loadProducts();
+    </script>
+</body>
+</html>
