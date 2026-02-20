@@ -1,0 +1,13 @@
+# Web scraping and browser automation
+playwright>=1.40.0
+playwright-stealth>=1.0.6
+
+# Data handling and validation
+pydantic>=2.5.0
+
+# Utilities
+pyyaml>=6.0.1
+python-dateutil>=2.8.2
+
+# Type hints
+typing-extensions>=4.8.0
