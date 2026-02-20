@@ -28,6 +28,57 @@
             margin-bottom: 30px;
             color: #666;
         }
+
+        .filters {
+            max-width: 1400px;
+            margin: 0 auto 30px;
+            padding: 0 20px;
+            display: flex;
+            gap: 15px;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .filter-group {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .filter-label {
+            font-size: 14px;
+            color: #666;
+            font-weight: 500;
+        }
+
+        .filter-select {
+            padding: 8px 12px;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            font-size: 14px;
+            background: white;
+            cursor: pointer;
+            min-width: 200px;
+        }
+
+        .filter-select:hover {
+            border-color: #999;
+        }
+
+        .clear-filters {
+            padding: 8px 16px;
+            background: #f0f0f0;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 14px;
+            color: #666;
+        }
+
+        .clear-filters:hover {
+            background: #e0e0e0;
+        }
         
         .products-grid {
             display: grid;
@@ -222,33 +273,116 @@
 <body>
     <h1>Farm Rio Products</h1>
     <div class="stats" id="stats">Loading...</div>
+    
+    <div class="filters">
+        <div class="filter-group">
+            <label class="filter-label" for="material-filter">Material:</label>
+            <select id="material-filter" class="filter-select">
+                <option value="">All Materials</option>
+            </select>
+        </div>
+        <button id="clear-filters" class="clear-filters" style="display: none;">Clear Filters</button>
+    </div>
+    
     <div id="products-container" class="products-grid">
         <div class="loading">Loading products...</div>
     </div>
 
     <script>
+        let allProducts = [];
+        let currentMaterialFilter = '';
+
         async function loadProducts() {
             const container = document.getElementById('products-container');
             const stats = document.getElementById('stats');
-            
+
             try {
                 const response = await fetch('./storage/farmrio_products.jsonl');
                 if (!response.ok) {
                     throw new Error('Failed to load products');
                 }
-                
+
                 const text = await response.text();
                 const lines = text.trim().split('\n');
-                const products = lines.map(line => JSON.parse(line)).reverse();
-                
-                stats.textContent = `Showing ${products.length} products`;
-                
-                if (products.length === 0) {
-                    container.innerHTML = '<div class="empty-state">No products found</div>';
-                    return;
+                allProducts = lines.map(line => JSON.parse(line)).reverse();
+
+                // Populate material filter
+                populateMaterialFilter(allProducts);
+
+                // Display all products initially
+                displayProducts(allProducts);
+
+            } catch (err) {
+                container.innerHTML = `<div class="error">Error: ${escapeHtml(err.message)}</div>`;
+                stats.textContent = '';
+            }
+        }
+
+        function populateMaterialFilter(products) {
+            const materialFilter = document.getElementById('material-filter');
+            const materials = new Set();
+
+            products.forEach(product => {
+                if (product.fabric_composition) {
+                    materials.add(product.fabric_composition);
                 }
-                
-                container.innerHTML = products.map(product => {
+            });
+
+            // Sort materials alphabetically
+            const sortedMaterials = Array.from(materials).sort();
+
+            // Keep the "All Materials" option and add new ones
+            materialFilter.innerHTML = '<option value="">All Materials</option>';
+            sortedMaterials.forEach(material => {
+                const option = document.createElement('option');
+                option.value = material;
+                option.textContent = material;
+                materialFilter.appendChild(option);
+            });
+
+            // Add event listener
+            materialFilter.addEventListener('change', (e) => {
+                currentMaterialFilter = e.target.value;
+                filterProducts();
+            });
+
+            // Add clear filters button listener
+            document.getElementById('clear-filters').addEventListener('click', () => {
+                materialFilter.value = '';
+                currentMaterialFilter = '';
+                filterProducts();
+            });
+        }
+
+        function filterProducts() {
+            const clearBtn = document.getElementById('clear-filters');
+
+            let filteredProducts = allProducts;
+
+            if (currentMaterialFilter) {
+                filteredProducts = filteredProducts.filter(product =>
+                    product.fabric_composition === currentMaterialFilter
+                );
+                clearBtn.style.display = 'inline-block';
+            } else {
+                clearBtn.style.display = 'none';
+            }
+
+            displayProducts(filteredProducts);
+        }
+
+        function displayProducts(products) {
+            const container = document.getElementById('products-container');
+            const stats = document.getElementById('stats');
+
+            stats.textContent = `Showing ${products.length} of ${allProducts.length} products`;
+
+            if (products.length === 0) {
+                container.innerHTML = '<div class="empty-state">No products match the selected filters</div>';
+                return;
+            }
+
+            container.innerHTML = products.map(product => {
                     const discount = product.original_price 
                         ? Math.round((1 - product.current_price / product.original_price) * 100)
                         : 0;
@@ -308,13 +442,8 @@
                         </div>
                     `;
                 }).join('');
-                
-            } catch (err) {
-                container.innerHTML = `<div class="error">Error: ${escapeHtml(err.message)}</div>`;
-                stats.textContent = '';
-            }
         }
-        
+
         function escapeHtml(text) {
             if (!text) return '';
             const div = document.createElement('div');
