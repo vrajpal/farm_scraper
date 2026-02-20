@@ -53,7 +53,21 @@ class FarmRioScraper(BaseScraper, SiteScraper):
         "fabric_section": ".composition-content",
         "care_section": ".care-content",
         "sku": ".product__sku, .product-sku, [data-sku], .variant-sku, [data-testid='product-sku']",
+        "product_image": ".product__media-image, .product__media img, img[srcset*='farmrio.com'], img[src*='farmrio.com'], .product__image img, .product-single__media img, [data-media-id] img, .product-gallery__image img",
     }
+    
+    # Social media domains to exclude from product URLs
+    EXCLUDED_DOMAINS = [
+        'facebook.com', 'fb.com',
+        'twitter.com', 'x.com',
+        'instagram.com',
+        'pinterest.com',
+        'linkedin.com',
+        'tiktok.com',
+        'snapchat.com',
+        'youtube.com',
+        'whatsapp.com',
+    ]
     
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -167,11 +181,13 @@ class FarmRioScraper(BaseScraper, SiteScraper):
             sizes = self._extract_sizes()
             fabric = self._extract_fabric_composition()
             care = self._extract_care_instructions()
+            image_url = self._extract_product_image()
             
             return Product(
                 name=name,
                 sku=sku or "",
                 url=product_url,
+                image_url=image_url,
                 original_price=original_price,
                 current_price=current_price or 0.0,
                 available_sizes=sizes,
@@ -183,6 +199,11 @@ class FarmRioScraper(BaseScraper, SiteScraper):
         except Exception as e:
             logger.error(f"Error in scrape_product for {product_url}: {e}")
             return None
+    
+    def _is_valid_product_url(self, url: str) -> bool:
+        """Check if URL is a valid product URL (not social media)."""
+        url_lower = url.lower()
+        return not any(domain in url_lower for domain in self.EXCLUDED_DOMAINS)
     
     def _extract_product_urls(self) -> List[str]:
         """Extract all product URLs from the current collection page."""
@@ -204,6 +225,11 @@ class FarmRioScraper(BaseScraper, SiteScraper):
                         # Remove query params and anchors
                         parsed = urlparse(full_url)
                         clean_url = f"{parsed.scheme}://{parsed.netloc}{parsed.path}"
+                        
+                        # Filter out social media URLs
+                        if not self._is_valid_product_url(clean_url):
+                            logger.debug(f"Skipping social media URL: {clean_url}")
+                            continue
                         
                         # Avoid duplicates
                         if clean_url not in urls:
@@ -415,7 +441,76 @@ class FarmRioScraper(BaseScraper, SiteScraper):
         except Exception as e:
             logger.debug(f"Error extracting care instructions: {e}")
         return []
-    
+
+    def _extract_product_image(self) -> Optional[str]:
+        """Extract product image URL from the page."""
+        try:
+            # Try the primary media image first (most reliable)
+            try:
+                img_elem = self._page.locator(".product__media-image").first
+                if img_elem.count() > 0:
+                    # Try srcset first for higher resolution
+                    srcset = img_elem.get_attribute("srcset")
+                    if srcset:
+                        # Parse srcset to get the largest image
+                        # Format: "url1 size1, url2 size2, url3 size3"
+                        sources = [s.strip() for s in srcset.split(",")]
+                        if sources:
+                            # Get the last (usually largest) image
+                            largest = sources[-1].split(" ")[0]
+                            if largest:
+                                # Handle protocol-relative URLs (//domain.com/path)
+                                if largest.startswith("//"):
+                                    largest = "https:" + largest
+                                return urljoin(self._page.url, largest)
+
+                    # Fallback to src attribute
+                    src = img_elem.get_attribute("src")
+                    if src:
+                        # Handle protocol-relative URLs
+                        if src.startswith("//"):
+                            src = "https:" + src
+                        return urljoin(self._page.url, src)
+            except:
+                pass
+
+            # Try other selectors if primary fails
+            for selector in self.SELECTORS["product_image"].split(", "):
+                if ".product__media-image" in selector:
+                    continue  # Already tried above
+                try:
+                    img_elem = self._page.locator(selector).first
+                    if img_elem.count() > 0:
+                        # Try srcset first (usually contains higher resolution image)
+                        srcset = img_elem.get_attribute("srcset")
+                        if srcset:
+                            sources = [s.strip() for s in srcset.split(",")]
+                            if sources:
+                                largest = sources[-1].split(" ")[0]
+                                if largest:
+                                    if largest.startswith("//"):
+                                        largest = "https:" + largest
+                                    return urljoin(self._page.url, largest)
+
+                        # Fallback to src attribute
+                        src = img_elem.get_attribute("src")
+                        if src:
+                            if src.startswith("//"):
+                                src = "https:" + src
+                            return urljoin(self._page.url, src)
+
+                        # Try data-src for lazy-loaded images
+                        data_src = img_elem.get_attribute("data-src")
+                        if data_src:
+                            if data_src.startswith("//"):
+                                data_src = "https:" + data_src
+                            return urljoin(self._page.url, data_src)
+                except:
+                    continue
+        except Exception as e:
+            logger.debug(f"Error extracting product image: {e}")
+        return None
+
     def _parse_price(self, price_text: str) -> Optional[float]:
         """Parse price text to float, handling various formats."""
         if not price_text:

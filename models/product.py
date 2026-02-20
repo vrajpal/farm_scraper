@@ -21,6 +21,7 @@ class Product(BaseModel):
     available_sizes: List[str] = Field(default_factory=list, description="List of available sizes")
     fabric_composition: Optional[str] = Field(None, description="Material/fabric composition details")
     care_instructions: List[str] = Field(default_factory=list, description="Washing/care instructions")
+    image_url: Optional[str] = Field(None, description="URL of product image")
     scraped_at: datetime = Field(default_factory=datetime.utcnow, description="Timestamp of scraping")
     source_site: str = Field(..., description="Source website identifier")
     
